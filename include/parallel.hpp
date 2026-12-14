@@ -29,7 +29,7 @@ inline Tallies run(const Model& m,long long n,std::uint64_t seed,int rank,int th
 #endif
         for(long long i=0;i<n;++i) {simulate(m,rng,h);partial[t].add(h);}
     }
-    Tallies result(m.bins()); for(const auto& p:partial) result.merge(p); return result;
+    Tallies result(m.bins()); result.merge_all(partial); return result;
 }
 #ifdef NT_MPI
 inline void allreduce(Tallies& t) {

@@ -8,7 +8,16 @@ using namespace nt;
 int main(int argc,char** argv) {
     int rank=0,size=1;
 #ifdef NT_MPI
-    MPI_Init(&argc,&argv); MPI_Comm_rank(MPI_COMM_WORLD,&rank); MPI_Comm_size(MPI_COMM_WORLD,&size);
+    // Hybrid run: OpenMP threads exist, but only the main thread ever calls MPI (every call
+    // site here is outside a parallel region), which is exactly MPI_THREAD_FUNNELED. Plain
+    // MPI_Init would request MPI_THREAD_SINGLE and make the threaded program non-conforming.
+    int provided=0;
+    MPI_Init_thread(&argc,&argv,MPI_THREAD_FUNNELED,&provided);
+    MPI_Comm_rank(MPI_COMM_WORLD,&rank); MPI_Comm_size(MPI_COMM_WORLD,&size);
+    if(provided<MPI_THREAD_FUNNELED) {
+        if(rank==0) std::cerr<<"MPI provides thread level "<<provided<<", need MPI_THREAD_FUNNELED ("<<MPI_THREAD_FUNNELED<<")\n";
+        MPI_Abort(MPI_COMM_WORLD,1);
+    }
 #endif
     int status=0;
     try {

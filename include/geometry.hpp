@@ -23,20 +23,28 @@ inline void reflect(const Model& m,Vec& p,Vec& d,int side) {
     if(side<2) { p.x=side==0?0:m.lx; d.x=-d.x; }
     else { p.y=side==2?0:m.ly; d.y=-d.y; }
 }
-// Split a segment at all internal grid crossings; midpoint identifies its bin.
+// Walk the segment cell by cell, depositing each sub-length in the cell that contains it.
+// Incremental (digital differential analyser): no allocation and no sort, and the cost is
+// proportional to the number of cells actually crossed rather than to nx+ny.
 inline void track(const Model& m,Vec p,Vec d,double l,double w,std::vector<double>& out) {
     if(l<=0) return;
-    std::vector<double> cuts{0,l};
-    if(d.x!=0) for(int i=1;i<m.nx;++i) {
-        double t=(m.lx*i/m.nx-p.x)/d.x; if(t>0&&t<l) cuts.push_back(t);
-    }
-    if(d.y!=0) for(int j=1;j<m.ny;++j) {
-        double t=(m.ly*j/m.ny-p.y)/d.y; if(t>0&&t<l) cuts.push_back(t);
-    }
-    std::sort(cuts.begin(),cuts.end());
-    for(std::size_t i=1;i<cuts.size();++i) {
-        double a=cuts[i-1], b=cuts[i]; Vec mid=p; advance(mid,d,(a+b)/2);
-        out[cell(m,mid)]+=w*(b-a);
+    const double inf=std::numeric_limits<double>::infinity();
+    const double hx=m.lx/m.nx, hy=m.ly/m.ny;
+    int i=index(p.x,m.lx,m.nx), j=index(p.y,m.ly,m.ny);
+    // Distance along the ray to the next grid line in each axis, and the spacing between them.
+    double tx=d.x>0?((i+1)*hx-p.x)/d.x:d.x<0?(i*hx-p.x)/d.x:inf;
+    double ty=d.y>0?((j+1)*hy-p.y)/d.y:d.y<0?(j*hy-p.y)/d.y:inf;
+    const double sx=d.x!=0?hx/std::abs(d.x):inf, sy=d.y!=0?hy/std::abs(d.y):inf;
+    for(double done=0;;) {
+        double next=std::min({tx,ty,l});
+        out[std::size_t(j)*m.nx+i]+=w*(next-done);
+        if(next>=l) return;
+        done=next;
+        // Step into the neighbouring cell across whichever grid line came first.
+        if(tx<=ty) { i+=d.x>0?1:-1; tx+=sx; } else { j+=d.y>0?1:-1; ty+=sy; }
+        // l never exceeds the distance to the domain wall, so leaving the grid is a
+        // rounding excursion only; clamping keeps the deposit in the edge cell.
+        i=std::clamp(i,0,m.nx-1); j=std::clamp(j,0,m.ny-1);
     }
 }
 }

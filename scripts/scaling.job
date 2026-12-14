@@ -1,0 +1,58 @@
+#!/bin/bash
+#PBS -N neutron_scaling
+#PBS -l select=1:ncpus=8:mpiprocs=8:ompthreads=1
+#PBS -l walltime=00:30:00
+#PBS -j oe
+
+# Scaling study on the course cluster. Submit from the project root:
+#   qsub scripts/scaling.job
+#
+# ncpus is the CPU budget; mpiprocs/ompthreads above are only the defaults PBS
+# exports. The runs below override OMP_NUM_THREADS per point and bind explicitly,
+# because a hybrid job that does not pin threads will oversubscribe cores and the
+# timings become meaningless.
+
+cd "$PBS_O_WORKDIR" || exit 1
+module load gcc || true
+module load openmpi || true
+
+CPUS=8
+BUILD=build-cluster
+RESULTS=results
+
+cmake -S . -B "$BUILD" -DENABLE_MPI=ON -DENABLE_OPENMP=ON -DCMAKE_BUILD_TYPE=Release
+cmake --build "$BUILD" -j
+
+# Correctness first: a scaling number from a wrong code is worthless.
+ctest --test-dir "$BUILD" --output-on-failure || exit 1
+
+mkdir -p "$RESULTS"
+
+echo "=== pure OpenMP, one rank ==="
+python3 scripts/scaling.py \
+    --exe "$BUILD/neutron" \
+    --outdir "$RESULTS" \
+    --study serial \
+    --max-threads "$CPUS" \
+    --n 2000000 \
+    --per-unit 500000 \
+    --reps 5
+
+echo "=== MPI and hybrid ==="
+# --map-by slot:PE=<threads> gives each rank its own block of cores (Lab 9 rule 3).
+python3 scripts/scaling.py \
+    --exe "$BUILD/neutron" \
+    --mpi-exe "$BUILD/neutron" \
+    --launcher "mpirun --map-by slot:PE=1" \
+    --outdir "$RESULTS" \
+    --study mpi \
+    --max-ranks "$CPUS" \
+    --cpus "$CPUS" \
+    --n 2000000 \
+    --per-unit 500000 \
+    --reps 5
+
+echo "=== bindings actually used ==="
+mpirun -n 2 --map-by slot:PE=4 --report-bindings "$BUILD/neutron" --n 1000 --threads 4 --out /dev/null
+
+python3 scripts/plots.py --indir "$RESULTS"

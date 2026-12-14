@@ -23,4 +23,11 @@ if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/test.cpp")
   add_executable(unit_tests tests/test.cpp)
   target_link_libraries(unit_tests PRIVATE transport)
   add_test(NAME unit_tests COMMAND unit_tests)
+  # With MPI on, also run the suite over several ranks: that is the only way the
+  # distributed tally reduction in allreduce() gets exercised at all.
+  if(ENABLE_MPI)
+    add_test(NAME unit_tests_mpi
+             COMMAND ${MPIEXEC_EXECUTABLE} ${MPIEXEC_NUMPROC_FLAG} 2
+                     ${MPIEXEC_PREFLAGS} $<TARGET_FILE:unit_tests> ${MPIEXEC_POSTFLAGS})
+  endif()
 endif()

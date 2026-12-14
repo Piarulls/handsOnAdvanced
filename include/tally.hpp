@@ -34,5 +34,28 @@ struct Tallies {
         track.add(n,total); track.add(n+1,h.leaked); track.add(n+2,h.absorbed);
     }
     void merge(const Tallies& o) {track.merge(o.track);collision.merge(o.collision);}
+    // Fold every per-thread tally in at once, parallel over bins. Each bin is summed by a
+    // single thread over the partials in a fixed order, so the result stays deterministic
+    // and independent of how the loop is scheduled. Worth it only for large grids; for a
+    // few hundred bins the simulation itself dominates by orders of magnitude.
+    void merge_all(const std::vector<Tallies>& parts) {
+        const std::ptrdiff_t nt=std::ptrdiff_t(track.sum.size()), nc=std::ptrdiff_t(collision.sum.size());
+#ifdef _OPENMP
+        #pragma omp parallel for schedule(static)
+#endif
+        for(std::ptrdiff_t i=0;i<nt;++i) {
+            double s=0,q=0;
+            for(const auto& p:parts) {s+=p.track.sum[std::size_t(i)];q+=p.track.sq[std::size_t(i)];}
+            track.sum[std::size_t(i)]+=s; track.sq[std::size_t(i)]+=q;
+        }
+#ifdef _OPENMP
+        #pragma omp parallel for schedule(static)
+#endif
+        for(std::ptrdiff_t i=0;i<nc;++i) {
+            double s=0,q=0;
+            for(const auto& p:parts) {s+=p.collision.sum[std::size_t(i)];q+=p.collision.sq[std::size_t(i)];}
+            collision.sum[std::size_t(i)]+=s; collision.sq[std::size_t(i)]+=q;
+        }
+    }
 };
 }

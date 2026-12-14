@@ -3,7 +3,7 @@
 #include <stdexcept>
 void check(bool ok,const char* msg) { if(!ok) throw std::runtime_error(msg); }
 using namespace nt;
-int main() {
+static void run_checks() {
     Model m; m.lx=4;m.ly=2;m.nx=4;m.ny=2;
     std::vector<double> a(m.bins()); track(m,{0,0.5},{1,0},4,2,a);
     for(int i=0;i<4;++i) check(std::abs(a[i]-2)<1e-12,"horizontal track");
@@ -33,5 +33,64 @@ int main() {
     auto par=run(m,n,11,0,2);auto g=par.track.estimate(m.bins(),n);
     check(std::abs(f.mean-g.mean)<5*std::hypot(f.se,g.se),"parallel agreement");
 #endif
-    std::cout<<"All transport checks passed\n";
+    // Relative error falls as N^(-1/2): quadrupling the histories must halve it. Both runs
+    // share a seed, so the larger one extends the smaller one's stream and the ratio is stable.
+    {
+        Model c; long long few=20000, many=4*few;
+        double rf=run(c,few,5,0,1).track.estimate(c.bins(),few).relative;
+        double rm=run(c,many,5,0,1).track.estimate(c.bins(),many).relative;
+        check(std::abs(rf/rm-2)<0.2,"inverse square root convergence");
+    }
+#ifdef NT_MPI
+    {
+        int rank=0,size=1;
+        MPI_Comm_rank(MPI_COMM_WORLD,&rank); MPI_Comm_size(MPI_COMM_WORLD,&size);
+        // Exact check on the reduction itself: rank r contributes a known multiple of r+1 to
+        // every moment array, so the pooled value has a closed form independent of physics.
+        Tallies probe(1);
+        probe.track.sum[0]=rank+1; probe.track.sq[0]=2*(rank+1);
+        probe.collision.sum[0]=rank+1; probe.collision.sq[0]=3*(rank+1);
+        allreduce(probe);
+        const double expect=0.5*size*(size+1);
+        check(probe.track.sum[0]==expect&&probe.track.sq[0]==2*expect,"allreduce track moments");
+        check(probe.collision.sum[0]==expect&&probe.collision.sq[0]==3*expect,"allreduce collision moments");
+        long long covered=0; for(int r=0;r<size;++r) covered+=local_count(n,r,size);
+        check(covered==n,"rank partition covers every history exactly once");
+        // End-to-end: histories split across ranks and pooled must still land on the analytic
+        // answer. This is what validates the distributed tally path against the serial one.
+        Model dm; dm.lx=4;dm.ly=2;dm.nx=4;dm.ny=2;dm.scatter=0;dm.absorb=0.7;dm.source=Source::beam;
+        auto dist=run(dm,local_count(n,rank,size),42,rank,1);
+        allreduce(dist);
+        auto dl=dist.track.estimate(dm.bins()+1,n);
+        check(std::abs(dl.mean-std::exp(-dm.absorb*dm.lx))<5*dl.se,"distributed analytic leakage");
+    }
+#endif
+}
+int main(int argc,char** argv) {
+#ifdef NT_MPI
+    int provided=0;
+    MPI_Init_thread(&argc,&argv,MPI_THREAD_FUNNELED,&provided);
+    if(provided<MPI_THREAD_FUNNELED) {
+        std::cerr<<"MPI provides thread level "<<provided<<", need MPI_THREAD_FUNNELED\n";
+        MPI_Abort(MPI_COMM_WORLD,1);
+    }
+#else
+    (void)argc; (void)argv;
+#endif
+    int rank=0;
+#ifdef NT_MPI
+    MPI_Comm_rank(MPI_COMM_WORLD,&rank);
+#endif
+    try { run_checks(); }
+    catch(const std::exception& e) {
+        std::cerr<<"FAILED on rank "<<rank<<": "<<e.what()<<'\n';
+#ifdef NT_MPI
+        MPI_Abort(MPI_COMM_WORLD,1);
+#endif
+        return 1;
+    }
+    if(rank==0) std::cout<<"All transport checks passed\n";
+#ifdef NT_MPI
+    MPI_Finalize();
+#endif
 }
