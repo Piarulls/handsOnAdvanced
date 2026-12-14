@@ -37,6 +37,14 @@ static void run_checks() {
         double actual = (t.track.sum[i] + t.track.sum[i + m.nx]) / n;
         check(std::abs(actual - expected) < 0.012, "analytic bin flux");
     }
+    m.copies = 4;
+    m.split_x = 2;
+    m.cutoff = 0.3;
+    auto vr = run(m, n, 42, 0, 1);
+    auto lv = vr.track.estimate(m.bins() + 1, n);
+    check(std::abs(l.mean - lv.mean) < 5 * std::hypot(l.se, lv.se), "unbiased variance reduction");
+    m.copies = 1;
+    m.cutoff = 0;
     m.source = Source::uniform;
     m.scatter = 1;
     m.absorb = 0;
@@ -49,6 +57,21 @@ static void run_checks() {
     auto f = re.track.estimate(m.bins(), n);
     check(std::abs(f.mean - 2) < 5 * f.se, "reflective mean path");
     check(re.track.sum[m.bins() + 2] == n, "closed absorption");
+    // Both estimators measure the same flux in each bin.
+    {
+        Model c;
+        c.nx = 4;
+        c.ny = 2;
+        long long cn = 200000;
+        auto ct = run(c, cn, 9, 0, 1);
+        for (std::size_t k = 0; k < c.bins(); ++k) {
+            auto ta = ct.track.estimate(k, cn), co = ct.collision.estimate(k, cn);
+            check(std::abs(ta.mean - co.mean) < 4 * std::hypot(ta.se, co.se), "estimators agree");
+        }
+        // In analog transport each history leaks or is absorbed with unit weight.
+        check(ct.track.sum[c.bins() + 1] + ct.track.sum[c.bins() + 2] == double(cn),
+              "weight balance");
+    }
 }
 int main(int argc, char **argv) {
 #ifdef NT_MPI
