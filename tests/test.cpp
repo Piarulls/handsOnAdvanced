@@ -33,6 +33,19 @@ static void run_checks() {
     auto par=run(m,n,11,0,2);auto g=par.track.estimate(m.bins(),n);
     check(std::abs(f.mean-g.mean)<5*std::hypot(f.se,g.se),"parallel agreement");
 #endif
+    // The collision estimator is a second, independent path to the same flux. Comparing it
+    // bin by bin against the track-length estimator is the only thing that covers it at all.
+    {
+        Model c; c.nx=4;c.ny=2; long long cn=200000;
+        auto ct=run(c,cn,9,0,1);
+        for(std::size_t k=0;k<c.bins();++k) {
+            auto ta=ct.track.estimate(k,cn), co=ct.collision.estimate(k,cn);
+            check(std::abs(ta.mean-co.mean)<4*std::hypot(ta.se,co.se),"estimators agree");
+        }
+        // Analog transport conserves weight exactly: every history either leaks or is absorbed,
+        // so the two tallies must sum to the history count with no rounding slack at all.
+        check(ct.track.sum[c.bins()+1]+ct.track.sum[c.bins()+2]==double(cn),"weight balance");
+    }
     // Relative error falls as N^(-1/2): quadrupling the histories must halve it. Both runs
     // share a seed, so the larger one extends the smaller one's stream and the ratio is stable.
     {

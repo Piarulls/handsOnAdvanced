@@ -79,3 +79,16 @@ qsub scripts/scaling.job
 It pins threads with `--map-by slot:PE=<threads>` and prints `--report-bindings`, so
 check that output: an unpinned hybrid job oversubscribes cores and the timings become
 meaningless.
+
+## The report
+
+`REPORT.md` converts to a 6-page document with the bundled template:
+
+```bash
+pandoc REPORT.md --reference-doc=scripts/reference.docx -o REPORT.docx
+```
+
+`scripts/reference.docx` sets A4, 10 pt body text and single spacing. Without it pandoc's
+default styling runs the same content to ten pages. With a LaTeX engine installed,
+`pandoc REPORT.md -o REPORT.pdf` uses the geometry in the document's own front matter
+instead.
