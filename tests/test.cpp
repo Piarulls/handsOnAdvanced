@@ -49,14 +49,35 @@ static void run_checks() {
     auto f = re.track.estimate(m.bins(), n);
     check(std::abs(f.mean - 2) < 5 * f.se, "reflective mean path");
     check(re.track.sum[m.bins() + 2] == n, "closed absorption");
-
 }
-int main() {
+int main(int argc, char **argv) {
+#ifdef NT_MPI
+    int provided = 0;
+    MPI_Init_thread(&argc, &argv, MPI_THREAD_FUNNELED, &provided);
+    if (provided < MPI_THREAD_FUNNELED) {
+        std::cerr << "MPI provides thread level " << provided << ", need MPI_THREAD_FUNNELED\n";
+        MPI_Abort(MPI_COMM_WORLD, 1);
+    }
+#else
+    (void)argc;
+    (void)argv;
+#endif
+    int rank = 0;
+#ifdef NT_MPI
+    MPI_Comm_rank(MPI_COMM_WORLD, &rank);
+#endif
     try {
         run_checks();
     } catch (const std::exception &e) {
-        std::cerr << "FAILED: " << e.what() << '\n';
+        std::cerr << "FAILED on rank " << rank << ": " << e.what() << '\n';
+#ifdef NT_MPI
+        MPI_Abort(MPI_COMM_WORLD, 1);
+#endif
         return 1;
     }
-    std::cout << "All transport checks passed\n";
+    if (rank == 0)
+        std::cout << "All transport checks passed\n";
+#ifdef NT_MPI
+    MPI_Finalize();
+#endif
 }

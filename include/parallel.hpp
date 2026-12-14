@@ -3,8 +3,15 @@
 #ifdef _OPENMP
 #include <omp.h>
 #endif
+#ifdef NT_MPI
+#include <mpi.h>
+#endif
 namespace nt {
 
+// Give one extra history to each of the first n % size ranks.
+inline long long local_count(long long n, int rank, int size) {
+    return n / size + (rank < n % size);
+}
 inline Tallies run(const Model &m, long long n, std::uint64_t seed, int rank, int threads) {
 #ifndef _OPENMP
     if (threads != 1)
@@ -37,4 +44,11 @@ inline Tallies run(const Model &m, long long n, std::uint64_t seed, int rank, in
     result.merge_all(partial);
     return result;
 }
+#ifdef NT_MPI
+inline void allreduce(Tallies &t) {
+    // Pool both moments before computing the global standard error.
+    for (auto *a : {&t.track.sum, &t.track.sq, &t.collision.sum, &t.collision.sq})
+        MPI_Allreduce(MPI_IN_PLACE, a->data(), int(a->size()), MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
+}
+#endif
 } // namespace nt

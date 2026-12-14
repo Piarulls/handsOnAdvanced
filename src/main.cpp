@@ -102,11 +102,27 @@ void usage(std::ostream &o) {
 
 int main(int argc, char **argv) {
     int rank = 0, size = 1;
+#ifdef NT_MPI
+    // Only the main thread calls MPI, outside the OpenMP parallel regions.
+    int provided = 0;
+    MPI_Init_thread(&argc, &argv, MPI_THREAD_FUNNELED, &provided);
+    MPI_Comm_rank(MPI_COMM_WORLD, &rank);
+    MPI_Comm_size(MPI_COMM_WORLD, &size);
+    if (provided < MPI_THREAD_FUNNELED) {
+        if (rank == 0)
+            std::cerr << "MPI provides thread level " << provided << ", need MPI_THREAD_FUNNELED ("
+                      << MPI_THREAD_FUNNELED << ")\n";
+        MPI_Abort(MPI_COMM_WORLD, 1);
+    }
+#endif
     for (int i = 1; i < argc; ++i) {
         std::string k = argv[i];
         if (k == "--help" || k == "-h") {
             if (rank == 0)
                 usage(std::cout);
+#ifdef NT_MPI
+            MPI_Finalize();
+#endif
             return 0;
         }
     }
@@ -178,10 +194,22 @@ int main(int argc, char **argv) {
             if (!out)
                 throw std::runtime_error("cannot open output: " + file);
         }
+#ifdef NT_MPI
+        MPI_Barrier(MPI_COMM_WORLD);
+#endif
         auto start = std::chrono::steady_clock::now();
-        auto t = run(m, n, seed, rank, threads);
+        auto t = run(m, local_count(n, rank, size), seed, rank, threads);
+#ifdef NT_MPI
+        allreduce(t);
+#endif
         double seconds =
             std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+#ifdef NT_MPI
+        double maximum = 0;
+        MPI_Reduce(&seconds, &maximum, 1, MPI_DOUBLE, MPI_MAX, 0, MPI_COMM_WORLD);
+        if (rank == 0)
+            seconds = maximum;
+#endif
         if (rank == 0) {
             out << std::setprecision(16)
                 << "x,y,flux,se,ci_low,ci_high,relative,collision,collision_se,"
@@ -217,6 +245,12 @@ int main(int argc, char **argv) {
     } catch (const std::exception &e) {
         std::cerr << e.what() << '\n';
         status = 1;
+#ifdef NT_MPI
+        MPI_Abort(MPI_COMM_WORLD, 1);
+#endif
     }
+#ifdef NT_MPI
+    MPI_Finalize();
+#endif
     return status;
 }
