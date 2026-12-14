@@ -32,7 +32,11 @@ import sys
 from pathlib import Path
 
 SUMMARY = ["n", "ranks", "threads", "seed", "seconds", "flux", "se", "relative",
-           "fom", "leakage", "leakage_se", "absorption", "absorption_se"]
+           "fom", "leakage", "leakage_se", "absorption", "absorption_se",
+           # The solver repeats its configuration on every summary row; carry it through so
+           # a study CSV records which problem each timing came from.
+           "lx", "ly", "nx", "ny", "scatter", "absorb", "source", "reflect",
+           "split_x", "copies", "cutoff", "survival"]
 
 
 def ladder(limit: int) -> list[int]:

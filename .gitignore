@@ -2,3 +2,5 @@
 /build-*/
 /cmake-build-*/
 *.csv
+__pycache__/
+*.pyc

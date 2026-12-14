@@ -32,12 +32,22 @@ except ImportError:
     raise SystemExit(1)
 
 
+def number(v):
+    """Numeric fields become floats; configuration fields such as source and reflect are
+    text and are kept as they are, so a row stays self-describing."""
+    if v in ("", None):
+        return float("nan")
+    try:
+        return float(v)
+    except ValueError:
+        return v
+
+
 def load(path: Path):
     if not path.exists():
         return None
     with path.open(newline="") as fh:
-        rows = [{k: (float(v) if v not in ("", None) else float("nan"))
-                 for k, v in r.items()} for r in csv.DictReader(fh)]
+        rows = [{k: number(v) for k, v in r.items()} for r in csv.DictReader(fh)]
     return rows or None
 
 
