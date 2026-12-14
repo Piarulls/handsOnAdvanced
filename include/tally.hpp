@@ -5,57 +5,90 @@
 #include <limits>
 #include <numeric>
 namespace nt {
+
+// Keep the source particle and its descendants in the same statistical sample.
 struct History {
     std::vector<double> track, collision;
-    double leaked=0, absorbed=0;
-    explicit History(std::size_t n):track(n),collision(n){}
-    void clear() { std::fill(track.begin(),track.end(),0); std::fill(collision.begin(),collision.end(),0); leaked=absorbed=0; }
+    double leaked = 0, absorbed = 0;
+    explicit History(std::size_t n) : track(n), collision(n) {}
+    void clear() {
+        std::fill(track.begin(), track.end(), 0);
+        std::fill(collision.begin(), collision.end(), 0);
+        leaked = absorbed = 0;
+    }
 };
-struct Estimate { double mean, se, relative; };
+struct Estimate {
+    double mean, se, relative;
+};
 struct Moments {
     std::vector<double> sum, sq;
-    explicit Moments(std::size_t n):sum(n),sq(n){}
-    void add(std::size_t i,double x) { sum[i]+=x; sq[i]+=x*x; }
-    void merge(const Moments& other) { for(std::size_t i=0;i<sum.size();++i) {sum[i]+=other.sum[i];sq[i]+=other.sq[i];} }
-    Estimate estimate(std::size_t i,long long n,double scale=1) const {
-        double mean=sum[i]/n;
-        double var=std::max(0.,(sq[i]-sum[i]*mean)/(n-1));
-        double se=std::sqrt(var/n);
-        return {mean*scale,se*scale,mean==0?std::numeric_limits<double>::quiet_NaN():se/std::abs(mean)};
+    explicit Moments(std::size_t n) : sum(n), sq(n) {}
+    void add(std::size_t i, double x) {
+        sum[i] += x;
+        sq[i] += x * x;
+    }
+    void merge(const Moments &other) {
+        for (std::size_t i = 0; i < sum.size(); ++i) {
+            sum[i] += other.sum[i];
+            sq[i] += other.sq[i];
+        }
+    }
+    Estimate estimate(std::size_t i, long long n, double scale = 1) const {
+        double mean = sum[i] / n;
+        double var = std::max(0., (sq[i] - sum[i] * mean) / (n - 1));
+        double se = std::sqrt(var / n);
+        return {mean * scale, se * scale,
+                mean == 0 ? std::numeric_limits<double>::quiet_NaN() : se / std::abs(mean)};
     }
 };
 struct Tallies {
     // Last three entries: domain-average flux, leakage, absorption.
     Moments track, collision;
-    explicit Tallies(std::size_t n):track(n+3),collision(n){}
-    void add(const History& h) {
-        auto n=h.track.size(); double total=0;
-        for(std::size_t i=0;i<n;++i) { track.add(i,h.track[i]); collision.add(i,h.collision[i]); total+=h.track[i]; }
-        track.add(n,total); track.add(n+1,h.leaked); track.add(n+2,h.absorbed);
+    explicit Tallies(std::size_t n) : track(n + 3), collision(n) {}
+    void add(const History &h) {
+        auto n = h.track.size();
+        double total = 0;
+        for (std::size_t i = 0; i < n; ++i) {
+            track.add(i, h.track[i]);
+            collision.add(i, h.collision[i]);
+            total += h.track[i];
+        }
+        track.add(n, total);
+        track.add(n + 1, h.leaked);
+        track.add(n + 2, h.absorbed);
     }
-    void merge(const Tallies& o) {track.merge(o.track);collision.merge(o.collision);}
-    // Fold every per-thread tally in at once, parallel over bins. Each bin is summed by a
-    // single thread over the partials in a fixed order, so the result stays deterministic
-    // and independent of how the loop is scheduled. Worth it only for large grids; for a
-    // few hundred bins the simulation itself dominates by orders of magnitude.
-    void merge_all(const std::vector<Tallies>& parts) {
-        const std::ptrdiff_t nt=std::ptrdiff_t(track.sum.size()), nc=std::ptrdiff_t(collision.sum.size());
+    void merge(const Tallies &o) {
+        track.merge(o.track);
+        collision.merge(o.collision);
+    }
+    // Parallelise over bins and sum each bin's partial tallies in a fixed order.
+    void merge_all(const std::vector<Tallies> &parts) {
+        const std::ptrdiff_t nt = std::ptrdiff_t(track.sum.size()),
+                             nc = std::ptrdiff_t(collision.sum.size());
 #ifdef _OPENMP
-        #pragma omp parallel for schedule(static)
+#pragma omp parallel for schedule(static)
 #endif
-        for(std::ptrdiff_t i=0;i<nt;++i) {
-            double s=0,q=0;
-            for(const auto& p:parts) {s+=p.track.sum[std::size_t(i)];q+=p.track.sq[std::size_t(i)];}
-            track.sum[std::size_t(i)]+=s; track.sq[std::size_t(i)]+=q;
+        for (std::ptrdiff_t i = 0; i < nt; ++i) {
+            double s = 0, q = 0;
+            for (const auto &p : parts) {
+                s += p.track.sum[std::size_t(i)];
+                q += p.track.sq[std::size_t(i)];
+            }
+            track.sum[std::size_t(i)] += s;
+            track.sq[std::size_t(i)] += q;
         }
 #ifdef _OPENMP
-        #pragma omp parallel for schedule(static)
+#pragma omp parallel for schedule(static)
 #endif
-        for(std::ptrdiff_t i=0;i<nc;++i) {
-            double s=0,q=0;
-            for(const auto& p:parts) {s+=p.collision.sum[std::size_t(i)];q+=p.collision.sq[std::size_t(i)];}
-            collision.sum[std::size_t(i)]+=s; collision.sq[std::size_t(i)]+=q;
+        for (std::ptrdiff_t i = 0; i < nc; ++i) {
+            double s = 0, q = 0;
+            for (const auto &p : parts) {
+                s += p.collision.sum[std::size_t(i)];
+                q += p.collision.sq[std::size_t(i)];
+            }
+            collision.sum[std::size_t(i)] += s;
+            collision.sq[std::size_t(i)] += q;
         }
     }
 };
-}
+} // namespace nt

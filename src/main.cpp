@@ -9,52 +9,72 @@ using namespace nt;
 
 namespace {
 
-[[noreturn]] void bad(const std::string& k, const std::string& v) {
+[[noreturn]] void bad(const std::string &k, const std::string &v) {
     throw std::invalid_argument("invalid value for " + k + ": '" + v + "'");
 }
 
-// stoll/stod stop at the first character they cannot use and report no error, so --nx 8.9
-// would silently mean 8 and --n 1e6 would silently mean 1. Require the whole token to be
-// consumed: a typo in a sweep script must fail loudly rather than run the wrong problem.
-long long whole_int(const std::string& k, const std::string& v) {
-    std::size_t used = 0; long long r = 0;
-    try { r = std::stoll(v, &used); } catch (const std::exception&) { bad(k, v); }
-    if (used != v.size()) bad(k, v);
+// Require the full token so integer options reject inputs such as 8.9 and 1e6.
+long long whole_int(const std::string &k, const std::string &v) {
+    std::size_t used = 0;
+    long long r = 0;
+    try {
+        r = std::stoll(v, &used);
+    } catch (const std::exception &) {
+        bad(k, v);
+    }
+    if (used != v.size())
+        bad(k, v);
     return r;
 }
 
-int whole_index(const std::string& k, const std::string& v) {
+int whole_index(const std::string &k, const std::string &v) {
     long long r = whole_int(k, v);
-    if (r < std::numeric_limits<int>::min() || r > std::numeric_limits<int>::max()) bad(k, v);
+    if (r < std::numeric_limits<int>::min() || r > std::numeric_limits<int>::max())
+        bad(k, v);
     return int(r);
 }
 
-std::uint64_t whole_seed(const std::string& k, const std::string& v) {
-    if (v.empty() || v[0] == '-') bad(k, v);   // stoull wraps a negative instead of failing
-    std::size_t used = 0; unsigned long long r = 0;
-    try { r = std::stoull(v, &used); } catch (const std::exception&) { bad(k, v); }
-    if (used != v.size()) bad(k, v);
+std::uint64_t whole_seed(const std::string &k, const std::string &v) {
+    if (v.empty() || v[0] == '-')
+        bad(k, v); // stoull wraps a negative instead of failing
+    std::size_t used = 0;
+    unsigned long long r = 0;
+    try {
+        r = std::stoull(v, &used);
+    } catch (const std::exception &) {
+        bad(k, v);
+    }
+    if (used != v.size())
+        bad(k, v);
     return std::uint64_t(r);
 }
 
-double whole_real(const std::string& k, const std::string& v) {
-    std::size_t used = 0; double r = 0;
-    try { r = std::stod(v, &used); } catch (const std::exception&) { bad(k, v); }
-    if (used != v.size()) bad(k, v);
+double whole_real(const std::string &k, const std::string &v) {
+    std::size_t used = 0;
+    double r = 0;
+    try {
+        r = std::stod(v, &used);
+    } catch (const std::exception &) {
+        bad(k, v);
+    }
+    if (used != v.size())
+        bad(k, v);
     return r;
 }
 
-const char* source_name(Source s) {
+const char *source_name(Source s) {
     return s == Source::uniform ? "uniform" : s == Source::beam ? "beam" : "left";
 }
 
-std::string reflect_flags(const Model& m) {
+std::string reflect_flags(const Model &m) {
     std::string s = "0000";
-    for (int i = 0; i < 4; ++i) if (m.bc[i] == Boundary::reflective) s[i] = '1';
+    for (int i = 0; i < 4; ++i)
+        if (m.bc[i] == Boundary::reflective)
+            s[i] = '1';
     return s;
 }
 
-void usage(std::ostream& o) {
+void usage(std::ostream &o) {
     o << "neutron - Monte Carlo neutron transport in a 2D slab\n\n"
          "Usage: neutron [options]\n\n"
          "Sampling\n"
@@ -78,27 +98,28 @@ void usage(std::ostream& o) {
          "repeats the full configuration, so a sweep's rows identify the run that made them.\n";
 }
 
-}  // namespace
+} // namespace
 
-int main(int argc, char** argv) {
+int main(int argc, char **argv) {
     int rank = 0, size = 1;
 #ifdef NT_MPI
-    // Hybrid run: OpenMP threads exist, but only the main thread ever calls MPI (every call
-    // site here is outside a parallel region), which is exactly MPI_THREAD_FUNNELED. Plain
-    // MPI_Init would request MPI_THREAD_SINGLE and make the threaded program non-conforming.
+    // Only the main thread calls MPI, outside the OpenMP parallel regions.
     int provided = 0;
     MPI_Init_thread(&argc, &argv, MPI_THREAD_FUNNELED, &provided);
-    MPI_Comm_rank(MPI_COMM_WORLD, &rank); MPI_Comm_size(MPI_COMM_WORLD, &size);
+    MPI_Comm_rank(MPI_COMM_WORLD, &rank);
+    MPI_Comm_size(MPI_COMM_WORLD, &size);
     if (provided < MPI_THREAD_FUNNELED) {
-        if (rank == 0) std::cerr << "MPI provides thread level " << provided
-                                 << ", need MPI_THREAD_FUNNELED (" << MPI_THREAD_FUNNELED << ")\n";
+        if (rank == 0)
+            std::cerr << "MPI provides thread level " << provided << ", need MPI_THREAD_FUNNELED ("
+                      << MPI_THREAD_FUNNELED << ")\n";
         MPI_Abort(MPI_COMM_WORLD, 1);
     }
 #endif
     for (int i = 1; i < argc; ++i) {
         std::string k = argv[i];
         if (k == "--help" || k == "-h") {
-            if (rank == 0) usage(std::cout);
+            if (rank == 0)
+                usage(std::cout);
 #ifdef NT_MPI
             MPI_Finalize();
 #endif
@@ -107,46 +128,71 @@ int main(int argc, char** argv) {
     }
     int status = 0;
     try {
-        Model m; long long n = 100000; std::uint64_t seed = 42; int threads = 1;
+        Model m;
+        long long n = 100000;
+        std::uint64_t seed = 42;
+        int threads = 1;
         std::string file = "flux.csv";
         for (int i = 1; i < argc; ++i) {
             std::string k = argv[i];
-            if (i + 1 == argc) throw std::invalid_argument("missing value for " + k);
+            if (i + 1 == argc)
+                throw std::invalid_argument("missing value for " + k);
             std::string v = argv[++i];
-            if      (k == "--n")        n          = whole_int(k, v);
-            else if (k == "--seed")     seed       = whole_seed(k, v);
-            else if (k == "--threads")  threads    = whole_index(k, v);
-            else if (k == "--out")      file       = v;
-            else if (k == "--lx")       m.lx       = whole_real(k, v);
-            else if (k == "--ly")       m.ly       = whole_real(k, v);
-            else if (k == "--nx")       m.nx       = whole_index(k, v);
-            else if (k == "--ny")       m.ny       = whole_index(k, v);
-            else if (k == "--scatter")  m.scatter  = whole_real(k, v);
-            else if (k == "--absorb")   m.absorb   = whole_real(k, v);
-            else if (k == "--split-x")  m.split_x  = whole_real(k, v);
-            else if (k == "--copies")   m.copies   = whole_index(k, v);
-            else if (k == "--cutoff")   m.cutoff   = whole_real(k, v);
-            else if (k == "--survival") m.survival = whole_real(k, v);
+            if (k == "--n")
+                n = whole_int(k, v);
+            else if (k == "--seed")
+                seed = whole_seed(k, v);
+            else if (k == "--threads")
+                threads = whole_index(k, v);
+            else if (k == "--out")
+                file = v;
+            else if (k == "--lx")
+                m.lx = whole_real(k, v);
+            else if (k == "--ly")
+                m.ly = whole_real(k, v);
+            else if (k == "--nx")
+                m.nx = whole_index(k, v);
+            else if (k == "--ny")
+                m.ny = whole_index(k, v);
+            else if (k == "--scatter")
+                m.scatter = whole_real(k, v);
+            else if (k == "--absorb")
+                m.absorb = whole_real(k, v);
+            else if (k == "--split-x")
+                m.split_x = whole_real(k, v);
+            else if (k == "--copies")
+                m.copies = whole_index(k, v);
+            else if (k == "--cutoff")
+                m.cutoff = whole_real(k, v);
+            else if (k == "--survival")
+                m.survival = whole_real(k, v);
             else if (k == "--source") {
-                if (v == "uniform")   m.source = Source::uniform;
-                else if (v == "beam") m.source = Source::beam;
-                else if (v == "left") m.source = Source::left_isotropic;
-                else bad(k, v);
+                if (v == "uniform")
+                    m.source = Source::uniform;
+                else if (v == "beam")
+                    m.source = Source::beam;
+                else if (v == "left")
+                    m.source = Source::left_isotropic;
+                else
+                    bad(k, v);
             } else if (k == "--reflect") {
-                if (v.size() != 4 || v.find_first_not_of("01") != std::string::npos) bad(k, v);
+                if (v.size() != 4 || v.find_first_not_of("01") != std::string::npos)
+                    bad(k, v);
                 for (int j = 0; j < 4; ++j)
                     m.bc[j] = v[j] == '1' ? Boundary::reflective : Boundary::vacuum;
-            } else throw std::invalid_argument("unknown option " + k + " (try --help)");
+            } else
+                throw std::invalid_argument("unknown option " + k + " (try --help)");
         }
         m.validate();
         if (n < 2 || threads < 1 || threads > 256)
             throw std::invalid_argument("require n>=2, 1<=threads<=256");
 
-        // Open the output before simulating: a bad path should cost nothing, not a whole run.
+        // Check the output path before starting the simulation.
         std::ofstream out;
         if (rank == 0) {
             out.open(file);
-            if (!out) throw std::runtime_error("cannot open output: " + file);
+            if (!out)
+                throw std::runtime_error("cannot open output: " + file);
         }
 #ifdef NT_MPI
         MPI_Barrier(MPI_COMM_WORLD);
@@ -156,47 +202,49 @@ int main(int argc, char** argv) {
 #ifdef NT_MPI
         allreduce(t);
 #endif
-        double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+        double seconds =
+            std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
 #ifdef NT_MPI
         double maximum = 0;
         MPI_Reduce(&seconds, &maximum, 1, MPI_DOUBLE, MPI_MAX, 0, MPI_COMM_WORLD);
-        if (rank == 0) seconds = maximum;
+        if (rank == 0)
+            seconds = maximum;
 #endif
         if (rank == 0) {
             out << std::setprecision(16)
                 << "x,y,flux,se,ci_low,ci_high,relative,collision,collision_se,"
                    "absorption,absorption_se,scattering,scattering_se\n";
-            for (int j = 0; j < m.ny; ++j) for (int i = 0; i < m.nx; ++i) {
-                auto k = std::size_t(j) * m.nx + i;
-                auto e = t.track.estimate(k, n, 1 / m.area());
-                auto c = t.collision.estimate(k, n, 1 / m.area());
-                out << (i + .5) * m.lx / m.nx << ',' << (j + .5) * m.ly / m.ny << ','
-                    << e.mean << ',' << e.se << ','
-                    << e.mean - 1.96 * e.se << ',' << e.mean + 1.96 * e.se << ',' << e.relative << ','
-                    << c.mean << ',' << c.se << ','
-                    << m.absorb * e.mean << ',' << m.absorb * e.se << ','
-                    << m.scatter * e.mean << ',' << m.scatter * e.se << '\n';
-            }
+            for (int j = 0; j < m.ny; ++j)
+                for (int i = 0; i < m.nx; ++i) {
+                    auto k = std::size_t(j) * m.nx + i;
+                    auto e = t.track.estimate(k, n, 1 / m.area());
+                    auto c = t.collision.estimate(k, n, 1 / m.area());
+                    out << (i + .5) * m.lx / m.nx << ',' << (j + .5) * m.ly / m.ny << ',' << e.mean
+                        << ',' << e.se << ',' << e.mean - 1.96 * e.se << ',' << e.mean + 1.96 * e.se
+                        << ',' << e.relative << ',' << c.mean << ',' << c.se << ','
+                        << m.absorb * e.mean << ',' << m.absorb * e.se << ',' << m.scatter * e.mean
+                        << ',' << m.scatter * e.se << '\n';
+                }
             auto f = t.track.estimate(m.bins(), n, 1 / (m.lx * m.ly));
             auto l = t.track.estimate(m.bins() + 1, n);
             auto a = t.track.estimate(m.bins() + 2, n);
-            // The configuration is repeated here so that a row from a parameter sweep is
-            // self-describing: the results alone cannot say which problem produced them.
-            std::cout << std::setprecision(16)
+            // Include the run configuration so each sweep row can be reproduced.
+            std::cout
+                << std::setprecision(16)
                 << "n,ranks,threads,seed,seconds,flux,se,relative,fom,"
                    "leakage,leakage_se,absorption,absorption_se,"
                    "lx,ly,nx,ny,scatter,absorb,source,reflect,split_x,copies,cutoff,survival\n"
                 << n << ',' << size << ',' << threads << ',' << seed << ',' << seconds << ','
                 << f.mean << ',' << f.se << ',' << f.relative << ','
-                << 1 / (f.relative * f.relative * seconds) << ','
-                << l.mean << ',' << l.se << ',' << a.mean << ',' << a.se << ','
-                << m.lx << ',' << m.ly << ',' << m.nx << ',' << m.ny << ','
-                << m.scatter << ',' << m.absorb << ','
-                << source_name(m.source) << ',' << reflect_flags(m) << ','
-                << m.split_x << ',' << m.copies << ',' << m.cutoff << ',' << m.survival << '\n';
+                << 1 / (f.relative * f.relative * seconds) << ',' << l.mean << ',' << l.se << ','
+                << a.mean << ',' << a.se << ',' << m.lx << ',' << m.ly << ',' << m.nx << ',' << m.ny
+                << ',' << m.scatter << ',' << m.absorb << ',' << source_name(m.source) << ','
+                << reflect_flags(m) << ',' << m.split_x << ',' << m.copies << ',' << m.cutoff << ','
+                << m.survival << '\n';
         }
-    } catch (const std::exception& e) {
-        std::cerr << e.what() << '\n'; status = 1;
+    } catch (const std::exception &e) {
+        std::cerr << e.what() << '\n';
+        status = 1;
 #ifdef NT_MPI
         MPI_Abort(MPI_COMM_WORLD, 1);
 #endif

@@ -17,9 +17,10 @@ Studies
 
 Examples
   python scripts/scaling.py --exe build/neutron
-  python scripts/scaling.py --exe build/neutron --mpi-exe build/neutron_mpi --study all
+  python scripts/scaling.py --exe build/neutron --mpi-exe build-mpi/neutron --study mpi --cpus 1
   python scripts/scaling.py --exe build/neutron --max-threads 8 --n 400000 --reps 5
 """
+
 from __future__ import annotations
 
 import argparse
@@ -31,12 +32,35 @@ import subprocess
 import sys
 from pathlib import Path
 
-SUMMARY = ["n", "ranks", "threads", "seed", "seconds", "flux", "se", "relative",
-           "fom", "leakage", "leakage_se", "absorption", "absorption_se",
-           # The solver repeats its configuration on every summary row; carry it through so
-           # a study CSV records which problem each timing came from.
-           "lx", "ly", "nx", "ny", "scatter", "absorb", "source", "reflect",
-           "split_x", "copies", "cutoff", "survival"]
+SUMMARY = [
+    "n",
+    "ranks",
+    "threads",
+    "seed",
+    "seconds",
+    "flux",
+    "se",
+    "relative",
+    "fom",
+    "leakage",
+    "leakage_se",
+    "absorption",
+    "absorption_se",
+    # The solver repeats its configuration on every summary row; carry it through so
+    # a study CSV records which problem each timing came from.
+    "lx",
+    "ly",
+    "nx",
+    "ny",
+    "scatter",
+    "absorb",
+    "source",
+    "reflect",
+    "split_x",
+    "copies",
+    "cutoff",
+    "survival",
+]
 
 
 def ladder(limit: int) -> list[int]:
@@ -56,10 +80,11 @@ def invoke(exe, n, threads, ranks, launcher, out_file, extra):
         if not launcher:
             raise RuntimeError("ranks > 1 needs --launcher (mpirun/mpiexec)")
         cmd += launcher + ["-n", str(ranks)]
-    cmd += [str(exe), "--n", str(n), "--threads", str(threads),
-            "--out", str(out_file)] + list(extra)
+    cmd += [str(exe), "--n", str(n), "--threads", str(threads), "--out", str(out_file)] + list(
+        extra
+    )
     env = dict(os.environ)
-    env["OMP_NUM_THREADS"] = str(threads)      # lab convention: always set it explicitly
+    env["OMP_NUM_THREADS"] = str(threads)  # Match the OpenMP runtime to the requested team size.
     proc = subprocess.run(cmd, capture_output=True, text=True, env=env)
     if proc.returncode != 0:
         raise RuntimeError(f"command failed: {' '.join(cmd)}\n{proc.stderr.strip()}")
@@ -82,38 +107,53 @@ def write(path: Path, rows: list[dict]) -> None:
 def sweep(cfg, cases, reps, exe, launcher, label):
     """cases: list of (n, threads, ranks). Returns rows tagged with repetition index."""
     rows = []
-    for (n, threads, ranks) in cases:
+    for n, threads, ranks in cases:
         for rep in range(reps):
             row = invoke(exe, n, threads, ranks, launcher, os.devnull, cfg.extra)
             row["rep"] = rep
             rows.append(row)
         last = rows[-1]
-        print(f"    {label}: n={n} ranks={ranks} threads={threads} "
-              f"t={float(last['seconds']):.4f}s R={float(last['relative']):.3e}")
+        print(
+            f"    {label}: n={n} ranks={ranks} threads={threads} "
+            f"t={float(last['seconds']):.4f}s R={float(last['relative']):.3e}"
+        )
     return rows
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description=__doc__,
-                                formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
     ap.add_argument("--exe", default="build/neutron", help="serial/OpenMP binary")
     ap.add_argument("--mpi-exe", default=None, help="binary built with ENABLE_MPI=ON")
-    ap.add_argument("--launcher", default=None,
-                    help="MPI launcher, e.g. 'mpirun' or 'mpirun --bind-to none'")
+    ap.add_argument(
+        "--launcher", default=None, help="MPI launcher, e.g. 'mpirun' or 'mpirun --bind-to none'"
+    )
     ap.add_argument("--outdir", default="results")
     ap.add_argument("--n", type=int, default=200_000, help="histories for the strong studies")
-    ap.add_argument("--per-unit", type=int, default=100_000,
-                    help="histories per thread/rank for the weak studies")
+    ap.add_argument(
+        "--per-unit",
+        type=int,
+        default=100_000,
+        help="histories per thread/rank for the weak studies",
+    )
     ap.add_argument("--max-threads", type=int, default=min(8, os.cpu_count() or 1))
     ap.add_argument("--max-ranks", type=int, default=4)
     ap.add_argument("--cpus", type=int, default=8, help="CPU budget for the hybrid split study")
     ap.add_argument("--reps", type=int, default=3, help="timing repetitions per point")
     ap.add_argument("--seed", type=int, default=42)
-    ap.add_argument("--study", default="serial",
-                    choices=["serial", "mpi", "all"],
-                    help="serial: error + omp studies; mpi: rank studies; all: both")
-    ap.add_argument("--extra", nargs=argparse.REMAINDER, default=[],
-                    help="extra solver flags, after everything else")
+    ap.add_argument(
+        "--study",
+        default="serial",
+        choices=["serial", "mpi", "all"],
+        help="serial: error + omp studies; mpi: rank studies; all: both",
+    )
+    ap.add_argument(
+        "--extra",
+        nargs=argparse.REMAINDER,
+        default=[],
+        help="extra solver flags, after everything else",
+    )
     cfg = ap.parse_args()
 
     exe = Path(cfg.exe)
@@ -163,7 +203,7 @@ def main() -> int:
             cases = [(cfg.per_unit * r, 1, r) for r in ladder(cfg.max_ranks)]
             write(out / "weak_mpi.csv", sweep(cfg, cases, cfg.reps, mexe, launcher, "weak-mpi"))
 
-            # Lab 9 rule: ranks * threads <= CPUs. Walk the splits of a fixed budget.
+            # Use rank counts that divide the available CPU budget.
             splits = [(r, cfg.cpus // r) for r in ladder(cfg.cpus) if cfg.cpus % r == 0]
             print(f"[hybrid] rank x thread splits of {cfg.cpus} CPUs: {splits}")
             cases = [(cfg.n, t, r) for (r, t) in splits]

@@ -2,8 +2,11 @@
 title: "Monte Carlo Neutron Transport in a 2D Slab"
 subtitle: "Parallel Stochastic Simulation with MPI and OpenMP"
 author: "Advanced Methods for Scientific Computing"
-geometry: margin=2.2cm
+papersize: a4
+geometry: margin=1.8cm
 fontsize: 10pt
+fontfamily: mathptmx
+indent: true
 ---
 
 # 1. Scope
@@ -138,7 +141,7 @@ $|z| = 0.43$ and maximum 1.29. For **symmetry**, a single gap means nothing with
 scale, so five seeds were run, giving sign-changing gaps with RMS
 $\approx 1.5\times10^{-3}$ — the quoted value is about one standard deviation of that spread.
 
-![Statistical error convergence](results/error_vs_n.png){width=50%}
+![Statistical error convergence](results/error_vs_n.png){width=42%}
 
 Convergence follows the central limit theorem over three decades:
 
@@ -149,7 +152,7 @@ Convergence follows the central limit theorem over three decades:
 A log-log fit gives an exponent of **-0.5034** against the theoretical $-1/2$. The suite
 asserts that quadrupling the histories halves the relative error.
 
-![Flux and relative error maps](results/flux_map.png){width=76%}
+![Flux and relative error maps](results/flux_map.png){width=70%}
 
 # 7. Parallelisation
 
@@ -216,12 +219,12 @@ most $7.7\times10^{-15}$ relative — the rewrite changed the cost, not the phys
 
 Fixed total work, $N = 4\times10^6$:
 
-| threads | $T_{\min}$ [s] | speedup | efficiency | | threads | $N$ | $T_{\min}$ [s] | weak eff. |
-|---|---|---|---|---|---|---|---|---|
-| 1 | 1.3495 | 1.00 | 100% | | 1 | $10^6$ | 0.3330 | 100% |
-| 2 | 0.6712 | 2.01 | 100.5% | | 2 | $2\times10^6$ | 0.3340 | 99.7% |
-| 4 | 0.4185 | 3.22 | 80.6% | | 4 | $4\times10^6$ | 0.4202 | 79.3% |
-| 8 | 0.2247 | 6.01 | 75.1% | | 8 | $8\times10^6$ | 0.4477 | 74.4% |
+| Threads | Strong $T_{\min}$ [s] | Speedup | Strong eff. | Weak $N$ | Weak $T_{\min}$ [s] | Weak eff. |
+|---|---|---|---|---|---|---|
+| 1 | 1.3495 | 1.00 | 100% | $10^6$ | 0.3330 | 100% |
+| 2 | 0.6712 | 2.01 | 100.5% | $2\times10^6$ | 0.3340 | 99.7% |
+| 4 | 0.4185 | 3.22 | 80.6% | $4\times10^6$ | 0.4202 | 79.3% |
+| 8 | 0.2247 | 6.01 | 75.1% | $8\times10^6$ | 0.4477 | 74.4% |
 
 The right half is the weak-scaling study, $10^6$ histories per thread held constant. The
 two-thread efficiency of 100.5% is not superlinear speedup, which this workload cannot
@@ -230,7 +233,7 @@ here at roughly one percentage point.
 
 ![OpenMP strong scaling](results/strong_omp.png){width=80%}
 
-![OpenMP weak scaling](results/weak_omp.png){width=50%}
+![OpenMP weak scaling](results/weak_omp.png){width=42%}
 
 Scaling is ideal to two threads then flattens. The loss is not algorithmic — the history loop
 has no synchronisation — so three experiments were run to locate it:
@@ -253,23 +256,25 @@ fraction or reduction cost enters the two differently, since weak scaling grows 
 amortises a fixed overhead while strong scaling does not, whereas a per-thread throughput
 loss affects both identically.
 
-**Figure of merit.** FOM rises 3.61e6, 7.26e6, 1.17e7, 2.17e7 over 1, 2, 4, 8 threads. The
-relative error is 4.53e-4 at every thread count, as it must be when the histories are
-identical and only their distribution changes, so the FOM tracks the speedup directly. This
-is the sense in which parallelisation is free: it buys time without costing variance, unlike
-variance reduction, which trades one against the other.
+**Figure of merit.** The FOM rises from $3.61\times10^6$ on one thread to
+$2.17\times10^7$ on eight threads. Changing the thread count changes the RNG
+streams. The relative error remains close to $4.53\times10^{-4}$ across these
+runs, so most of the FOM gain comes from the lower wall time.
 
-## 8.3 MPI and hybrid scaling
+## 8.3 MPI scaling
 
-The rank-scaling and hybrid studies use the same harness (`scripts/scaling.py --study mpi`)
-and the PBS script `scripts/scaling.job`, sweeping rank counts, weak scaling per rank, and
-the rank x thread splits of a fixed CPU budget, pinning with `--map-by slot:PE=<threads>`.
+The single-node MPI measurements use 1, 2 and 4 ranks with one thread per rank.
+Strong scaling uses $4\times10^6$ histories in total and weak scaling uses
+$10^6$ histories per rank. Each point uses the minimum of five repetitions.
 
-*These numbers are to be filled in from the cluster run.* They could not be measured on the
-development machine, whose MPICH cannot establish the PMI channel under WSL2, so every
-process initialises as an independent singleton; a minimal MPI hello-world reproduces the
-symptom, confirming the fault is environmental. The MPI paths compile, link, and pass the
-two-rank suite wherever the launcher works.
+| Ranks | Strong $T_{\min}$ [s] | Speedup | Strong eff. | Weak $T_{\min}$ [s] | Weak eff. |
+|---|---|---|---|---|---|
+| 1 | 1.5732 | 1.00 | 100% | 0.4090 | 100% |
+| 2 | 0.8024 | 1.96 | 98.0% | 0.4025 | 101.6% |
+| 4 | 0.4071 | 3.86 | 96.6% | 0.4176 | 97.9% |
+
+The figures are available in [`results/strong_mpi.png`](results/strong_mpi.png)
+and [`results/weak_mpi.png`](results/weak_mpi.png).
 
 # 9. Lessons learned
 
@@ -317,12 +322,5 @@ promising remaining optimisation now that the allocation is gone.
 
 # 11. Reproducing these results
 
-Every figure and table here is regenerated by these commands, and this document by
-`pandoc REPORT.md --reference-doc=scripts/reference.docx -o REPORT.docx`.
-
-```bash
-cmake -S . -B build -DENABLE_MPI=ON -DENABLE_OPENMP=ON && cmake --build build -j
-ctest --test-dir build --output-on-failure      # includes the 2-rank MPI suite
-python scripts/scaling.py --exe build/neutron --n 4000000 --per-unit 1000000 --reps 5
-python scripts/plots.py --indir results         # qsub scripts/scaling.job on the cluster
-```
+See [TESTING.md](TESTING.md) for the build, validation and benchmark commands,
+including the OpenMP and MPI sweeps and the plotting script.

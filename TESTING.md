@@ -2,37 +2,38 @@
 
 ## Build
 
-From the project directory, configure and build without MPI:
+Run these commands from the project directory to build with OpenMP.
 
 ```bash
-cmake -S . -B build -DENABLE_MPI=OFF -DENABLE_OPENMP=ON
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DENABLE_OPENMP=ON
 cmake --build build -j
 ```
 
-OpenMP can be disabled with `-DENABLE_OPENMP=OFF` if it is unavailable. For the
-hybrid build use `-DENABLE_MPI=ON`; the program then calls `MPI_Init_thread`
-requesting `MPI_THREAD_FUNNELED` and aborts if the implementation cannot provide it.
+Build with MPI in a separate directory.
+
+```bash
+cmake -S . -B build-mpi -DCMAKE_BUILD_TYPE=Release \
+    -DENABLE_MPI=ON -DENABLE_OPENMP=ON
+cmake --build build-mpi -j
+```
+
+Use `-DENABLE_OPENMP=OFF` for a build without OpenMP.
 
 ## Test
 
 ```bash
 ctest --test-dir build --output-on-failure
+ctest --test-dir build-mpi --output-on-failure
 ```
 
-With `-DENABLE_MPI=ON` this registers a second test, `unit_tests_mpi`, that runs the
-same suite on two ranks. That is the only thing that exercises `allreduce()`, so run
-it before trusting any multi-rank result. To run one test on its own:
-
-```bash
-ctest --test-dir build -R unit_tests_mpi --output-on-failure
-./build/unit_tests                      # fastest iteration: no ctest wrapper
-```
+The MPI build also registers `unit_tests_mpi`, which runs on two ranks and
+verifies the reduction of distributed tallies.
 
 ## Run
 
 ```bash
 ./build/neutron --n 10000 --threads 2 --out flux.csv
-mpirun -n 4 ./build/neutron --n 1000000 --threads 2 --out flux.csv
+mpirun -n 4 ./build-mpi/neutron --n 1000000 --out flux.csv
 ```
 
 The per-cell CSV goes to `--out`; a one-row summary (wall time, flux, relative error,
@@ -40,55 +41,33 @@ FOM, leakage, absorption) goes to stdout.
 
 ## Performance study and plots
 
-`scripts/scaling.py` drives the sweeps and writes one CSV per study into `results/`:
+`scripts/scaling.py` writes one CSV per study into `results/`. Use the OpenMP
+build for the convergence, strong-scaling and weak-scaling studies.
 
 ```bash
-python scripts/scaling.py --exe build/neutron --max-threads 8 --n 400000 --reps 3
+python3 scripts/scaling.py --exe build/neutron --max-threads 8 \
+    --n 4000000 --per-unit 1000000 --reps 5
 ```
 
-Add the MPI studies (strong, weak, and hybrid rank x thread splits) with:
+For strong and weak scaling with Open MPI, place one rank on each core.
+Set `--max-ranks` to fit the cores available on the machine. Using `--cpus 1`
+limits the additional hybrid sweep to a one-rank, one-thread baseline.
 
 ```bash
-python scripts/scaling.py --exe build/neutron --mpi-exe build/neutron \
-    --launcher "mpirun --map-by slot:PE=1" --study all --max-ranks 4 --cpus 8
+python3 scripts/scaling.py --exe build/neutron --mpi-exe build-mpi/neutron \
+    --launcher "mpirun --map-by core --bind-to core" --study mpi \
+    --max-ranks 4 --cpus 1 --n 4000000 --per-unit 1000000 --reps 5
 ```
 
-Then render the figures (needs `matplotlib` and `numpy`):
+Generate the plots with NumPy and Matplotlib installed.
 
 ```bash
-python scripts/plots.py --indir results
+python3 scripts/plots.py --indir results
 ```
 
 This produces error-vs-N with a fitted convergence exponent, speedup and parallel
 efficiency for both OpenMP and MPI, weak-scaling efficiency, FOM vs threads, the
 hybrid split comparison, and a flux heat map with its relative-error map.
 
-Every timing repetition is recorded in the CSVs. The plots aggregate with the minimum
-and draw the spread as an error bar, because wall times on a shared machine vary run
-to run while the physics digits do not.
-
-## On the cluster
-
-`scripts/scaling.job` is a PBS script that builds, runs `ctest`, performs the full
-sweep and plots it:
-
-```bash
-qsub scripts/scaling.job
-```
-
-It pins threads with `--map-by slot:PE=<threads>` and prints `--report-bindings`, so
-check that output: an unpinned hybrid job oversubscribes cores and the timings become
-meaningless.
-
-## The report
-
-`REPORT.md` converts to a 6-page document with the bundled template:
-
-```bash
-pandoc REPORT.md --reference-doc=scripts/reference.docx -o REPORT.docx
-```
-
-`scripts/reference.docx` sets A4, 10 pt body text and single spacing. Without it pandoc's
-default styling runs the same content to ten pages. With a LaTeX engine installed,
-`pandoc REPORT.md -o REPORT.pdf` uses the geometry in the document's own front matter
-instead.
+Each CSV retains every repetition. The scaling plots use the minimum wall time.
+The speedup error bars show the spread across repetitions at each resource count.

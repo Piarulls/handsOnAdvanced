@@ -14,6 +14,7 @@ Produces, where the matching CSV exists:
 Timings are aggregated by the minimum over repetitions (the least-contended run);
 the spread across repetitions is drawn as an error bar so variability stays visible.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -24,6 +25,7 @@ from pathlib import Path
 
 try:
     import matplotlib
+
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
     import numpy as np
@@ -83,7 +85,6 @@ def plot_error(rows, out):
     fig, ax = plt.subplots(figsize=(6, 4.5))
     ax.loglog(n, rel, "o-", label="measured relative error $R$")
     ax.loglog(n, rel[0] * np.sqrt(n[0] / n), "k--", alpha=0.6, label=r"$N^{-1/2}$ reference")
-    # Fitted exponent is the headline number for the convergence section.
     slope = np.polyfit(np.log(n), np.log(rel), 1)[0]
     ax.set_xlabel("histories $N$")
     ax.set_ylabel("relative error $R = (s/\\sqrt{N})/|\\bar{X}|$")
@@ -102,8 +103,14 @@ def plot_strong(rows, out, unit, title):
     ideal = np.array(keys, dtype=float)
     eff = speedup / ideal
     fig, (a1, a2) = plt.subplots(1, 2, figsize=(10.5, 4.3))
-    a1.errorbar(keys, speedup, yerr=[speedup - base / hi, base / lo - speedup],
-                fmt="o-", capsize=3, label="measured")
+    a1.errorbar(
+        keys,
+        speedup,
+        yerr=[speedup - base / hi, base / lo - speedup],
+        fmt="o-",
+        capsize=3,
+        label="measured",
+    )
     a1.plot(keys, ideal, "k--", alpha=0.6, label="ideal")
     a1.set_xlabel(unit)
     a1.set_ylabel("speedup")
@@ -156,7 +163,7 @@ def plot_hybrid(rows, out):
     for r in rows:
         key = (int(r["ranks"]), int(r["threads"]))
         seen.setdefault(key, []).append(r["seconds"])
-    for (ranks, threads) in sorted(seen):
+    for ranks, threads in sorted(seen):
         labels.append(f"{ranks}x{threads}")
         best.append(min(seen[(ranks, threads)]))
     fig, ax = plt.subplots(figsize=(6.5, 4.5))
@@ -196,8 +203,9 @@ def plot_flux(path, out):
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description=__doc__,
-                                formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
     ap.add_argument("--indir", default="results")
     ap.add_argument("--outdir", default=None, help="defaults to --indir")
     cfg = ap.parse_args()
@@ -209,24 +217,24 @@ def main() -> int:
         return 1
 
     made = 0
-    if (rows := load(src / "error_vs_n.csv")):
+    if rows := load(src / "error_vs_n.csv"):
         slope = plot_error(rows, dst / "error_vs_n.png")
         print(f"    fitted convergence exponent: {slope:.4f}  (theory -0.5)")
         made += 1
-    if (rows := load(src / "strong_omp.csv")):
+    if rows := load(src / "strong_omp.csv"):
         plot_strong(rows, dst / "strong_omp.png", "threads", "OpenMP strong scaling")
         plot_fom(rows, dst / "fom_vs_threads.png")
         made += 2
-    if (rows := load(src / "weak_omp.csv")):
+    if rows := load(src / "weak_omp.csv"):
         plot_weak(rows, dst / "weak_omp.png", "threads", "OpenMP weak scaling")
         made += 1
-    if (rows := load(src / "strong_mpi.csv")):
+    if rows := load(src / "strong_mpi.csv"):
         plot_strong(rows, dst / "strong_mpi.png", "ranks", "MPI strong scaling")
         made += 1
-    if (rows := load(src / "weak_mpi.csv")):
+    if rows := load(src / "weak_mpi.csv"):
         plot_weak(rows, dst / "weak_mpi.png", "ranks", "MPI weak scaling")
         made += 1
-    if (rows := load(src / "hybrid.csv")):
+    if rows := load(src / "hybrid.csv"):
         plot_hybrid(rows, dst / "hybrid.png")
         made += 1
     if (src / "flux.csv").exists():
