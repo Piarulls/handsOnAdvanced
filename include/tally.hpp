@@ -84,6 +84,35 @@ struct Tallies {
         track.merge(o.track);
         collision.merge(o.collision);
     }
+    // Parallelise over bins and sum each bin's partial tallies in a fixed order.
+    void merge_all(const std::vector<Tallies> &parts) {
+        const std::ptrdiff_t nt = std::ptrdiff_t(track.sum.size()),
+                             nc = std::ptrdiff_t(collision.sum.size());
+#ifdef _OPENMP
+#pragma omp parallel for schedule(static)
+#endif
+        for (std::ptrdiff_t i = 0; i < nt; ++i) {
+            double s = 0, q = 0;
+            for (const auto &p : parts) {
+                s += p.track.sum[std::size_t(i)];
+                q += p.track.sq[std::size_t(i)];
+            }
+            track.sum[std::size_t(i)] += s;
+            track.sq[std::size_t(i)] += q;
+        }
+#ifdef _OPENMP
+#pragma omp parallel for schedule(static)
+#endif
+        for (std::ptrdiff_t i = 0; i < nc; ++i) {
+            double s = 0, q = 0;
+            for (const auto &p : parts) {
+                s += p.collision.sum[std::size_t(i)];
+                q += p.collision.sq[std::size_t(i)];
+            }
+            collision.sum[std::size_t(i)] += s;
+            collision.sq[std::size_t(i)] += q;
+        }
+    }
 };
 
 }

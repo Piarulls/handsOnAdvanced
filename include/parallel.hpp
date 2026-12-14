@@ -34,8 +34,7 @@ inline Tallies run(const Model &m, long long n, std::uint64_t seed, int rank, in
         }
     }
     Tallies result(m.bins());
-    for (const auto &p : partial)
-        result.merge(p);
+    result.merge_all(partial);
     return result;
 }
 } // namespace nt
