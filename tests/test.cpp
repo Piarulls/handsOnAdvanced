@@ -23,6 +23,14 @@ static void run_checks() {
     Vec p{4, 1}, d{1, 0};
     reflect(m, p, d, 1);
     check(d.x == -1 && wall(m, p, d).distance == 4, "reflection");
+    Moments v(1);
+    v.add(0, 1);
+    v.add(0, 3);
+    auto e = v.estimate(0, 2);
+    check(e.mean == 2 && e.se == 1, "sample variance");
+    Random r(3, 1, 2), s(3, 1, 2), q(3, 2, 1);
+    check(r.uniform() == s.uniform() && r.uniform() != q.uniform(), "seeding");
+    check(local_count(11, 0, 3) == 4 && local_count(11, 2, 3) == 3, "partition");
     m.scatter = 0;
     m.absorb = 0.7;
     m.source = Source::beam;
@@ -37,6 +45,8 @@ static void run_checks() {
         double actual = (t.track.sum[i] + t.track.sum[i + m.nx]) / n;
         check(std::abs(actual - expected) < 0.012, "analytic bin flux");
     }
+    auto repeat = run(m, n, 42, 0, 1);
+    check(t.track.sum == repeat.track.sum && t.track.sq == repeat.track.sq, "repeatability");
     m.copies = 4;
     m.split_x = 2;
     m.cutoff = 0.3;
@@ -57,6 +67,11 @@ static void run_checks() {
     auto f = re.track.estimate(m.bins(), n);
     check(std::abs(f.mean - 2) < 5 * f.se, "reflective mean path");
     check(re.track.sum[m.bins() + 2] == n, "closed absorption");
+#ifdef _OPENMP
+    auto par = run(m, n, 11, 0, 2);
+    auto g = par.track.estimate(m.bins(), n);
+    check(std::abs(f.mean - g.mean) < 5 * std::hypot(f.se, g.se), "parallel agreement");
+#endif
     // Both estimators measure the same flux in each bin.
     {
         Model c;
@@ -72,6 +87,53 @@ static void run_checks() {
         check(ct.track.sum[c.bins() + 1] + ct.track.sum[c.bins() + 2] == double(cn),
               "weight balance");
     }
+    // Relative error falls as N^(-1/2): quadrupling the histories must halve it. Both runs
+    // share a seed, so the larger one extends the smaller one's stream and the ratio is stable.
+    {
+        Model c;
+        long long few = 20000, many = 4 * few;
+        double rf = run(c, few, 5, 0, 1).track.estimate(c.bins(), few).relative;
+        double rm = run(c, many, 5, 0, 1).track.estimate(c.bins(), many).relative;
+        check(std::abs(rf / rm - 2) < 0.2, "inverse square root convergence");
+    }
+#ifdef NT_MPI
+    {
+        int rank = 0, size = 1;
+        MPI_Comm_rank(MPI_COMM_WORLD, &rank);
+        MPI_Comm_size(MPI_COMM_WORLD, &size);
+        // Exact check on the reduction itself: rank r contributes a known multiple of r+1 to
+        // every moment array, so the pooled value has a closed form independent of physics.
+        Tallies probe(1);
+        probe.track.sum[0] = rank + 1;
+        probe.track.sq[0] = 2 * (rank + 1);
+        probe.collision.sum[0] = rank + 1;
+        probe.collision.sq[0] = 3 * (rank + 1);
+        allreduce(probe);
+        const double expect = 0.5 * size * (size + 1);
+        check(probe.track.sum[0] == expect && probe.track.sq[0] == 2 * expect,
+              "allreduce track moments");
+        check(probe.collision.sum[0] == expect && probe.collision.sq[0] == 3 * expect,
+              "allreduce collision moments");
+        long long covered = 0;
+        for (int r = 0; r < size; ++r)
+            covered += local_count(n, r, size);
+        check(covered == n, "rank partition covers every history exactly once");
+        // Check the pooled leakage against the analytic result.
+        Model dm;
+        dm.lx = 4;
+        dm.ly = 2;
+        dm.nx = 4;
+        dm.ny = 2;
+        dm.scatter = 0;
+        dm.absorb = 0.7;
+        dm.source = Source::beam;
+        auto dist = run(dm, local_count(n, rank, size), 42, rank, 1);
+        allreduce(dist);
+        auto dl = dist.track.estimate(dm.bins() + 1, n);
+        check(std::abs(dl.mean - std::exp(-dm.absorb * dm.lx)) < 5 * dl.se,
+              "distributed analytic leakage");
+    }
+#endif
 }
 int main(int argc, char **argv) {
 #ifdef NT_MPI
